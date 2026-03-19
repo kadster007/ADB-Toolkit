@@ -1,0 +1,828 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KALI-PR · ADB Toolkit</title>
+<style>
+/* ── reset & base ──────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:       #0d0d0d;
+  --surface:  #141414;
+  --surface2: #1c1c1c;
+  --border:   #2a2a2a;
+  --green:    #39ff14;
+  --orange:   #ff6600;
+  --yellow:   #ffd700;
+  --red:      #ff3333;
+  --blue:     #00aaff;
+  --text:     #e0e0e0;
+  --muted:    #666;
+  --radius:   6px;
+  --font:     'Courier New', Courier, monospace;
+}
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; }
+
+/* ── layout ────────────────────────────────────────────────────────────── */
+#app { display: flex; flex-direction: column; height: 100%; }
+
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 16px;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+header h1 { color: var(--orange); font-size: 18px; letter-spacing: 2px; flex: 1; }
+header h1 span { color: var(--green); }
+
+#device-bar {
+  display: flex; align-items: center; gap: 8px;
+}
+select, input, button, textarea {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12px;
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  outline: none;
+}
+select:focus, input:focus, textarea:focus { border-color: var(--orange); }
+button {
+  cursor: pointer;
+  background: var(--surface);
+  border-color: var(--orange);
+  color: var(--orange);
+  padding: 5px 12px;
+  transition: background .15s;
+  white-space: nowrap;
+}
+button:hover { background: var(--orange); color: #000; }
+button.green  { border-color: var(--green); color: var(--green); }
+button.green:hover { background: var(--green); color: #000; }
+button.red    { border-color: var(--red); color: var(--red); }
+button.red:hover { background: var(--red); color: #fff; }
+button.blue   { border-color: var(--blue); color: var(--blue); }
+button.blue:hover { background: var(--blue); color: #000; }
+button:disabled { opacity: .45; cursor: default; }
+
+#dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--red); display: inline-block;
+}
+#dot.on { background: var(--green); animation: pulse 1.5s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ── main content ──────────────────────────────────────────────────────── */
+main {
+  flex: 1; overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px; padding: 12px;
+  align-items: start;
+}
+
+/* ── card ──────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.card-header {
+  background: var(--surface2);
+  padding: 7px 12px;
+  display: flex; align-items: center; gap: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px; color: var(--orange); text-transform: uppercase; letter-spacing: 1px;
+}
+.card-body { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ── terminal output ───────────────────────────────────────────────────── */
+.term {
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px;
+  font-size: 11px;
+  min-height: 60px; max-height: 260px;
+  overflow-y: auto;
+  white-space: pre-wrap; word-break: break-all;
+  color: var(--green);
+  line-height: 1.5;
+}
+.term .ok   { color: var(--green); }
+.term .err  { color: var(--red); }
+.term .warn { color: var(--yellow); }
+.term .info { color: var(--blue); }
+
+/* ── form rows ─────────────────────────────────────────────────────────── */
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row label { color: var(--muted); min-width: 70px; }
+.row input  { flex: 1; min-width: 120px; }
+.row select { flex: 1; }
+
+/* ── screenshot ────────────────────────────────────────────────────────── */
+#sc-img {
+  max-width: 100%; border-radius: var(--radius);
+  border: 1px solid var(--border); display: none;
+}
+
+/* ── package list ──────────────────────────────────────────────────────── */
+#pkg-list {
+  max-height: 200px; overflow-y: auto;
+  background: #000; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 6px;
+}
+#pkg-list .pkg-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 2px 0; border-bottom: 1px solid #1a1a1a; gap: 6px;
+}
+#pkg-list .pkg-item:last-child { border-bottom: none; }
+#pkg-list .pkg-name { color: var(--green); flex: 1; font-size: 11px; }
+#pkg-filter { width: 100%; }
+
+/* ── device info table ─────────────────────────────────────────────────── */
+#info-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+#info-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); }
+#info-table td:first-child { color: var(--muted); white-space: nowrap; width: 130px; }
+#info-table td:last-child  { color: var(--green); word-break: break-all; }
+
+/* ── logcat ────────────────────────────────────────────────────────────── */
+#logcat-out {
+  background: #000; border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 8px;
+  font-size: 10px; min-height: 120px; max-height: 320px;
+  overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  line-height: 1.4;
+}
+.log-D { color: #aaa; }
+.log-I { color: var(--blue); }
+.log-W { color: var(--yellow); }
+.log-E { color: var(--red); }
+.log-F { color: #ff00ff; }
+
+/* ── status bar ────────────────────────────────────────────────────────── */
+#status-bar {
+  background: var(--surface2); border-top: 1px solid var(--border);
+  padding: 4px 12px; font-size: 11px; color: var(--muted);
+  display: flex; gap: 16px;
+}
+#status-bar span { color: var(--green); }
+
+/* ── recording indicator ───────────────────────────────────────────────── */
+#rec-indicator {
+  display: none; color: var(--red);
+  animation: pulse 1s infinite;
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ── HEADER ─────────────────────────────────────────────────────────── -->
+<header>
+  <h1>KALI-PR · <span>ADB Toolkit</span></h1>
+  <div id="device-bar">
+    <span id="dot"></span>
+    <select id="device-select" title="Active device">
+      <option value="">No devices</option>
+    </select>
+    <button onclick="refreshDevices()" title="Refresh device list">⟳ Refresh</button>
+    <button onclick="restartAdb()" class="red" title="Kill & restart ADB server">↺ ADB</button>
+  </div>
+</header>
+
+<!-- ── MAIN GRID ─────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- DEVICE INFO -->
+  <div class="card">
+    <div class="card-header">📱 Device Info</div>
+    <div class="card-body">
+      <button onclick="fetchDeviceInfo()">Get Device Details</button>
+      <table id="info-table"><tbody id="info-body"><tr><td colspan="2" style="color:var(--muted)">Press button above</td></tr></tbody></table>
+    </div>
+  </div>
+
+  <!-- REBOOT -->
+  <div class="card">
+    <div class="card-header">🔄 Reboot</div>
+    <div class="card-body">
+      <div class="row">
+        <label>Mode</label>
+        <select id="reboot-mode">
+          <option value="system">System (normal)</option>
+          <option value="recovery">Recovery</option>
+          <option value="bootloader">Bootloader / Fastboot</option>
+        </select>
+      </div>
+      <button class="red" onclick="rebootDevice()">Reboot Device</button>
+      <div class="term" id="reboot-out"></div>
+    </div>
+  </div>
+
+  <!-- TCP/IP CONNECT -->
+  <div class="card">
+    <div class="card-header">🌐 TCP/IP Remote Connection</div>
+    <div class="card-body">
+      <button onclick="enableTcpIp()">Enable TCP/IP Mode (USB device)</button>
+      <div class="row">
+        <label>IP</label>
+        <input id="tcp-ip" placeholder="192.168.1.x" />
+        <label>Port</label>
+        <input id="tcp-port" value="5555" style="width:60px" />
+      </div>
+      <div class="row">
+        <button class="green" onclick="tcpConnect()">Connect</button>
+        <button class="red"   onclick="tcpDisconnect()">Disconnect</button>
+      </div>
+      <div class="term" id="tcp-out"></div>
+    </div>
+  </div>
+
+  <!-- SHELL -->
+  <div class="card">
+    <div class="card-header">💻 Shell Command</div>
+    <div class="card-body">
+      <div class="row">
+        <input id="shell-cmd" placeholder="e.g.  getprop ro.product.model" onkeydown="if(event.key==='Enter')runShell()" />
+        <button onclick="runShell()">Run</button>
+      </div>
+      <div class="term" id="shell-out"></div>
+    </div>
+  </div>
+
+  <!-- SCREENSHOT -->
+  <div class="card">
+    <div class="card-header">📸 Screenshot</div>
+    <div class="card-body">
+      <button onclick="takeScreenshot()">Capture Screenshot</button>
+      <img id="sc-img" alt="screenshot" />
+      <div class="term" id="sc-out"></div>
+    </div>
+  </div>
+
+  <!-- SCREEN RECORD -->
+  <div class="card">
+    <div class="card-header">🎥 Screen Record <span id="rec-indicator">● REC</span></div>
+    <div class="card-body">
+      <div class="row">
+        <button class="red"  id="rec-start-btn" onclick="startRecord()">▶ Start</button>
+        <button class="blue" id="rec-stop-btn"  onclick="stopRecord()" disabled>■ Stop &amp; Download</button>
+      </div>
+      <div class="term" id="rec-out"></div>
+    </div>
+  </div>
+
+  <!-- PACKAGES -->
+  <div class="card" style="grid-column: span 2;">
+    <div class="card-header">📦 Packages</div>
+    <div class="card-body">
+      <div class="row">
+        <select id="pkg-show">
+          <option value="all">All packages</option>
+          <option value="user">User installed</option>
+          <option value="system">System packages</option>
+        </select>
+        <button onclick="listPackages()">List</button>
+        <input id="pkg-filter" placeholder="Filter…" oninput="filterPackages()" />
+      </div>
+      <div id="pkg-list"><div style="color:var(--muted);font-size:11px">Press List</div></div>
+      <div class="card-header" style="margin-top:4px">Install / Uninstall</div>
+      <div class="row">
+        <input type="file" id="apk-file" accept=".apk" />
+        <button class="green" onclick="installApk()">Install APK</button>
+      </div>
+      <div class="row">
+        <input id="uninst-pkg" placeholder="com.example.app" />
+        <button class="red" onclick="uninstallPkg()">Uninstall</button>
+      </div>
+      <div class="row">
+        <input id="launch-pkg" placeholder="com.example.app" />
+        <button class="blue" onclick="launchApp()">Launch</button>
+      </div>
+      <div class="term" id="pkg-out"></div>
+    </div>
+  </div>
+
+  <!-- FILE TRANSFER -->
+  <div class="card">
+    <div class="card-header">📂 File Transfer</div>
+    <div class="card-body">
+      <div class="card-header" style="border:none;padding:0;margin-bottom:4px">Push to Device</div>
+      <div class="row">
+        <input type="file" id="push-file" />
+      </div>
+      <div class="row">
+        <label>Dest</label>
+        <input id="push-dest" value="/sdcard/" />
+        <button class="green" onclick="pushFile()">Push</button>
+      </div>
+      <div class="card-header" style="border:none;padding:0;margin:4px 0">Pull from Device</div>
+      <div class="row">
+        <input id="pull-src" placeholder="/sdcard/DCIM/photo.jpg" />
+        <button onclick="pullFile()">Pull</button>
+      </div>
+      <div class="term" id="ft-out"></div>
+    </div>
+  </div>
+
+  <!-- SMS -->
+  <div class="card">
+    <div class="card-header">💬 Send SMS</div>
+    <div class="card-body">
+      <div class="row">
+        <label>Number</label>
+        <input id="sms-num" placeholder="+1234567890" />
+      </div>
+      <textarea id="sms-msg" rows="3" placeholder="Message text…"></textarea>
+      <button onclick="sendSms()">Open SMS Intent</button>
+      <div class="term" id="sms-out"></div>
+    </div>
+  </div>
+
+  <!-- ROOT CHECK -->
+  <div class="card">
+    <div class="card-header">🔓 Root Check</div>
+    <div class="card-body">
+      <button onclick="checkRoot()">Check Root Status</button>
+      <div class="term" id="root-out"></div>
+    </div>
+  </div>
+
+  <!-- LOGCAT -->
+  <div class="card" style="grid-column: span 2;">
+    <div class="card-header">📋 Logcat</div>
+    <div class="card-body">
+      <div class="row">
+        <label>Tag</label>
+        <input id="lc-tag" placeholder="ActivityManager (blank=all)" />
+        <label>Level</label>
+        <select id="lc-level">
+          <option value="V">V</option>
+          <option value="D">D</option>
+          <option value="I" selected>I</option>
+          <option value="W">W</option>
+          <option value="E">E</option>
+        </select>
+        <label>Lines</label>
+        <input id="lc-lines" value="200" style="width:60px" />
+        <button class="green" id="lc-start-btn" onclick="startLogcat()">▶ Stream</button>
+        <button class="red"   id="lc-stop-btn"  onclick="stopLogcat()" disabled>■ Stop</button>
+        <button onclick="clearLogcat()">Clear</button>
+      </div>
+      <div id="logcat-out"></div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ── STATUS BAR ────────────────────────────────────────────────────── -->
+<div id="status-bar">
+  <div>Device: <span id="sb-device">—</span></div>
+  <div>Status: <span id="sb-status">idle</span></div>
+  <div id="sb-extra"></div>
+</div>
+
+</div><!-- #app -->
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════
+   KALI-PR ADB Toolkit — Frontend JS
+══════════════════════════════════════════════════════════════════════ */
+
+const API = "";   // same origin; change to http://TAILSCALE-IP:5000 if needed
+let _allPackages = [];
+let _logcatSource = null;
+let _recording = false;
+
+// ── utils ────────────────────────────────────────────────────────────
+
+function device() {
+  return document.getElementById("device-select").value;
+}
+
+function setStatus(msg) {
+  document.getElementById("sb-status").textContent = msg;
+}
+
+function term(id, msg, cls = "") {
+  const el = document.getElementById(id);
+  const line = document.createElement("span");
+  if (cls) line.className = cls;
+  line.textContent = msg + "\n";
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function termClear(id) {
+  document.getElementById(id).textContent = "";
+}
+
+function termSet(id, msg, cls = "") {
+  termClear(id);
+  term(id, msg, cls);
+}
+
+async function api(method, path, body = null, isForm = false) {
+  const opts = { method };
+  if (body) {
+    if (isForm) {
+      opts.body = body;
+    } else {
+      opts.headers = { "Content-Type": "application/json" };
+      opts.body = JSON.stringify(body);
+    }
+  }
+  const r = await fetch(API + path, opts);
+  return r.json();
+}
+
+// ── devices ──────────────────────────────────────────────────────────
+
+async function refreshDevices() {
+  setStatus("scanning…");
+  const r = await api("GET", "/api/devices");
+  const sel = document.getElementById("device-select");
+  sel.innerHTML = "";
+  if (r.data && r.data.length) {
+    r.data.forEach(d => {
+      const opt = document.createElement("option");
+      opt.value = d.serial;
+      opt.textContent = `${d.model || d.serial} (${d.serial})`;
+      sel.appendChild(opt);
+    });
+    document.getElementById("dot").className = "on";
+    document.getElementById("sb-device").textContent =
+      sel.options[sel.selectedIndex]?.textContent || "—";
+    setStatus(`${r.data.length} device(s) found`);
+  } else {
+    sel.innerHTML = '<option value="">No devices</option>';
+    document.getElementById("dot").className = "";
+    document.getElementById("sb-device").textContent = "—";
+    setStatus("no devices");
+  }
+  sel.onchange = () => {
+    document.getElementById("sb-device").textContent =
+      sel.options[sel.selectedIndex]?.textContent || "—";
+  };
+}
+
+async function restartAdb() {
+  setStatus("restarting ADB…");
+  const r = await api("POST", "/api/adb/restart");
+  setStatus(r.msg);
+  await refreshDevices();
+}
+
+// ── device info ───────────────────────────────────────────────────────
+
+async function fetchDeviceInfo() {
+  setStatus("fetching info…");
+  const r = await api("GET", `/api/device/info?device=${device()}`);
+  const tbody = document.getElementById("info-body");
+  tbody.innerHTML = "";
+  if (r.status !== "ok") {
+    tbody.innerHTML = `<tr><td colspan="2" class="err">${r.msg}</td></tr>`;
+    return;
+  }
+  const labels = {
+    model:"Model", brand:"Brand", device:"Device", chipset:"Chipset",
+    android_version:"Android", sdk:"SDK", security_patch:"Security Patch",
+    build_date:"Build Date", sim_operator:"SIM", encryption_state:"Encryption",
+    wifi_interface:"WiFi Interface"
+  };
+  Object.entries(r.data).forEach(([k, v]) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${labels[k] || k}</td><td>${v || "—"}</td>`;
+    tbody.appendChild(tr);
+  });
+  setStatus("done");
+}
+
+// ── reboot ────────────────────────────────────────────────────────────
+
+async function rebootDevice() {
+  const mode = document.getElementById("reboot-mode").value;
+  if (!confirm(`Reboot into ${mode}?`)) return;
+  termClear("reboot-out");
+  setStatus("rebooting…");
+  const r = await api("POST", "/api/reboot", { device: device(), mode });
+  term("reboot-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+}
+
+// ── tcp/ip ────────────────────────────────────────────────────────────
+
+async function enableTcpIp() {
+  termClear("tcp-out");
+  setStatus("enabling TCP/IP…");
+  const r = await api("POST", "/api/tcpip/enable", { device: device() });
+  term("tcp-out", r.msg, r.status === "ok" ? "ok" : "err");
+  if (r.status === "ok" && r.data.ip) {
+    document.getElementById("tcp-ip").value = r.data.ip;
+  }
+  setStatus(r.msg);
+}
+
+async function tcpConnect() {
+  const ip   = document.getElementById("tcp-ip").value.trim();
+  const port = document.getElementById("tcp-port").value.trim();
+  if (!ip) { alert("Enter a device IP address"); return; }
+  termClear("tcp-out");
+  setStatus("connecting…");
+  const r = await api("POST", "/api/tcpip/connect", { ip, port });
+  term("tcp-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+  if (r.status === "ok") await refreshDevices();
+}
+
+async function tcpDisconnect() {
+  const ip   = document.getElementById("tcp-ip").value.trim();
+  const port = document.getElementById("tcp-port").value.trim();
+  termClear("tcp-out");
+  const r = await api("POST", "/api/tcpip/disconnect", { ip, port });
+  term("tcp-out", r.msg, "warn");
+  setStatus(r.msg);
+  await refreshDevices();
+}
+
+// ── shell ─────────────────────────────────────────────────────────────
+
+async function runShell() {
+  const cmd = document.getElementById("shell-cmd").value.trim();
+  if (!cmd) return;
+  termClear("shell-out");
+  setStatus("running…");
+  const r = await api("POST", "/api/shell", { device: device(), cmd });
+  if (r.status === "ok") {
+    term("shell-out", r.data.output || "(no output)", r.data.returncode === 0 ? "ok" : "warn");
+    if (r.data.stderr) term("shell-out", r.data.stderr, "err");
+  } else {
+    term("shell-out", r.msg, "err");
+  }
+  setStatus("done");
+}
+
+// ── screenshot ────────────────────────────────────────────────────────
+
+async function takeScreenshot() {
+  const img = document.getElementById("sc-img");
+  termSet("sc-out", "Capturing…", "info");
+  img.style.display = "none";
+  setStatus("screencap…");
+  const r = await api("GET", `/api/screenshot?device=${device()}`);
+  if (r.status === "ok") {
+    img.src = "data:image/png;base64," + r.data.image_b64;
+    img.style.display = "block";
+    termSet("sc-out", `Saved: ${r.data.filename}`, "ok");
+  } else {
+    termSet("sc-out", r.msg, "err");
+  }
+  setStatus("done");
+}
+
+// ── screen record ─────────────────────────────────────────────────────
+
+async function startRecord() {
+  if (_recording) return;
+  termClear("rec-out");
+  const r = await api("POST", "/api/screenrecord/start", { device: device() });
+  if (r.status === "ok") {
+    _recording = true;
+    document.getElementById("rec-indicator").style.display = "inline";
+    document.getElementById("rec-start-btn").disabled = true;
+    document.getElementById("rec-stop-btn").disabled = false;
+    term("rec-out", "Recording started — press Stop to save", "warn");
+  } else {
+    term("rec-out", r.msg, "err");
+  }
+}
+
+async function stopRecord() {
+  if (!_recording) return;
+  document.getElementById("rec-stop-btn").disabled = true;
+  term("rec-out", "Stopping and pulling recording…", "info");
+  const r = await api("POST", "/api/screenrecord/stop", { device: device() });
+  _recording = false;
+  document.getElementById("rec-indicator").style.display = "none";
+  document.getElementById("rec-start-btn").disabled = false;
+  if (r.status === "ok") {
+    term("rec-out", `Saved: ${r.data.filename}`, "ok");
+    // auto-download
+    const a = document.createElement("a");
+    a.href = r.data.url; a.download = r.data.filename;
+    a.click();
+  } else {
+    term("rec-out", r.msg, "err");
+  }
+}
+
+// ── packages ──────────────────────────────────────────────────────────
+
+async function listPackages() {
+  const show = document.getElementById("pkg-show").value;
+  termSet("pkg-out", "Loading packages…", "info");
+  setStatus("fetching packages…");
+  const r = await api("GET", `/api/packages?device=${device()}&show=${show}`);
+  if (r.status !== "ok") { termSet("pkg-out", r.msg, "err"); return; }
+  _allPackages = r.data.packages;
+  renderPackages(_allPackages);
+  termSet("pkg-out", `${r.data.count} packages listed`, "ok");
+  setStatus("done");
+}
+
+function renderPackages(list) {
+  const el = document.getElementById("pkg-list");
+  el.innerHTML = list.map(p => `
+    <div class="pkg-item">
+      <span class="pkg-name">${p}</span>
+      <button class="red" style="font-size:10px;padding:2px 6px"
+        onclick="quickUninstall('${p}')">✕</button>
+      <button class="blue" style="font-size:10px;padding:2px 6px"
+        onclick="quickLaunch('${p}')">▶</button>
+    </div>`).join("") || '<div style="color:var(--muted)">No packages</div>';
+}
+
+function filterPackages() {
+  const q = document.getElementById("pkg-filter").value.toLowerCase();
+  renderPackages(q ? _allPackages.filter(p => p.toLowerCase().includes(q)) : _allPackages);
+}
+
+async function installApk() {
+  const file = document.getElementById("apk-file").files[0];
+  if (!file) { alert("Select an APK file"); return; }
+  const fd = new FormData();
+  fd.append("apk", file);
+  fd.append("device", device());
+  termSet("pkg-out", `Installing ${file.name}…`, "info");
+  setStatus("installing…");
+  const r = await api("POST", "/api/packages/install", fd, true);
+  term("pkg-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+}
+
+async function uninstallPkg() {
+  const pkg = document.getElementById("uninst-pkg").value.trim();
+  if (!pkg) { alert("Enter a package name"); return; }
+  await doUninstall(pkg);
+}
+
+async function quickUninstall(pkg) {
+  if (!confirm(`Uninstall ${pkg}?`)) return;
+  await doUninstall(pkg);
+}
+
+async function doUninstall(pkg) {
+  termClear("pkg-out");
+  setStatus("uninstalling…");
+  const r = await api("POST", "/api/packages/uninstall", { device: device(), package: pkg });
+  term("pkg-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+  if (r.status === "ok") await listPackages();
+}
+
+async function launchApp() {
+  const pkg = document.getElementById("launch-pkg").value.trim();
+  if (!pkg) { alert("Enter a package name"); return; }
+  await doLaunch(pkg);
+}
+
+async function quickLaunch(pkg) {
+  await doLaunch(pkg);
+}
+
+async function doLaunch(pkg) {
+  termClear("pkg-out");
+  const r = await api("POST", "/api/packages/launch", { device: device(), package: pkg });
+  term("pkg-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+}
+
+// ── file transfer ─────────────────────────────────────────────────────
+
+async function pushFile() {
+  const file = document.getElementById("push-file").files[0];
+  const dest = document.getElementById("push-dest").value.trim();
+  if (!file) { alert("Select a file"); return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("dest", dest);
+  fd.append("device", device());
+  termSet("ft-out", `Pushing ${file.name} → ${dest}…`, "info");
+  setStatus("pushing…");
+  const r = await api("POST", "/api/files/push", fd, true);
+  term("ft-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+}
+
+async function pullFile() {
+  const src = document.getElementById("pull-src").value.trim();
+  if (!src) { alert("Enter device path"); return; }
+  termSet("ft-out", `Pulling ${src}…`, "info");
+  setStatus("pulling…");
+  const resp = await fetch(`${API}/api/files/pull`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device: device(), src })
+  });
+  if (!resp.ok) {
+    const j = await resp.json().catch(() => ({}));
+    termSet("ft-out", j.msg || "Pull failed", "err");
+    return;
+  }
+  const blob = await resp.blob();
+  const fname = src.split("/").pop();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fname; a.click();
+  termSet("ft-out", `Pulled: ${fname}`, "ok");
+  setStatus("done");
+}
+
+// ── SMS ───────────────────────────────────────────────────────────────
+
+async function sendSms() {
+  const number  = document.getElementById("sms-num").value.trim();
+  const message = document.getElementById("sms-msg").value.trim();
+  if (!number || !message) { alert("Enter number and message"); return; }
+  termClear("sms-out");
+  const r = await api("POST", "/api/sms/send", { device: device(), number, message });
+  term("sms-out", r.msg, r.status === "ok" ? "ok" : "err");
+  setStatus(r.msg);
+}
+
+// ── root check ────────────────────────────────────────────────────────
+
+async function checkRoot() {
+  termSet("root-out", "Checking root…", "info");
+  setStatus("checking root…");
+  const r = await api("GET", `/api/device/root?device=${device()}`);
+  if (r.status === "ok") {
+    const msg = r.data.rooted ? "✔ ROOTED" : "✘ NOT ROOTED";
+    const cls = r.data.rooted ? "ok" : "warn";
+    termSet("root-out", msg, cls);
+    if (r.data.output) term("root-out", r.data.output, "info");
+  } else {
+    termSet("root-out", r.msg, "err");
+  }
+  setStatus("done");
+}
+
+// ── logcat ────────────────────────────────────────────────────────────
+
+function startLogcat() {
+  if (_logcatSource) return;
+  const tag   = document.getElementById("lc-tag").value.trim();
+  const level = document.getElementById("lc-level").value;
+  const lines = document.getElementById("lc-lines").value;
+  const d     = device();
+
+  let url = `/api/logcat?device=${encodeURIComponent(d)}&level=${level}&lines=${lines}`;
+  if (tag) url += `&tag=${encodeURIComponent(tag)}`;
+
+  document.getElementById("lc-start-btn").disabled = true;
+  document.getElementById("lc-stop-btn").disabled  = false;
+
+  _logcatSource = new EventSource(API + url);
+  _logcatSource.onmessage = (e) => appendLogLine(e.data);
+  _logcatSource.onerror   = () => { stopLogcat(); };
+  setStatus("logcat streaming…");
+}
+
+function stopLogcat() {
+  if (_logcatSource) { _logcatSource.close(); _logcatSource = null; }
+  document.getElementById("lc-start-btn").disabled = false;
+  document.getElementById("lc-stop-btn").disabled  = true;
+  setStatus("logcat stopped");
+}
+
+function clearLogcat() {
+  document.getElementById("logcat-out").innerHTML = "";
+}
+
+function appendLogLine(text) {
+  const el  = document.getElementById("logcat-out");
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  const span = document.createElement("div");
+  // colour by level character (W/05-18 ... or time-based formats)
+  const lm = text.match(/\s([VDIWEF])\//);
+  if (lm) {
+    span.className = "log-" + lm[1];
+  }
+  span.textContent = text;
+  el.appendChild(span);
+  // cap at 2000 lines
+  while (el.children.length > 2000) el.removeChild(el.firstChild);
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
+// ── init ──────────────────────────────────────────────────────────────
+
+refreshDevices();
+</script>
+</body>
+</html>
